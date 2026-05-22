@@ -21,7 +21,7 @@ client.commands = new Collection();
 
 client.once(Events.ClientReady, async (readyClient) => {
     await reloadCommands(client);
-    initServerRegistry(client);
+    await initServerRegistry(client);
     registerAutocomplete(client);
 
     console.log(`Ready! Logged in as ${readyClient.user.tag}`);

@@ -1,6 +1,9 @@
 import { SlashCommandBuilder } from 'discord.js';
 
 import { listServers } from '../../utility/server-registry.js';
+import { truncateForDiscord } from '../../utility/discord-format.js';
+
+const CODE_BLOCK_OVERHEAD = '```\n\n```'.length;
 
 // Toggle to enforce ADMIN_ROLE_NAME checking
 export const requireAdminRole = false;
@@ -29,5 +32,6 @@ export async function execute(interaction) {
         `${s.name.padEnd(nameWidth)}  [${s.type.padEnd(typeWidth)}]  port ${s.port}  —  ${s.state}`
     );
 
-    await interaction.reply('```\n' + lines.join('\n') + '\n```');
+    const inner = truncateForDiscord(lines.join('\n'), 2000 - CODE_BLOCK_OVERHEAD);
+    await interaction.reply('```\n' + inner + '\n```');
 }

@@ -58,6 +58,8 @@ Add a server by creating a folder and calling `/reload-servers`.
 
 1. Change `DISCORD_GUILD_ID` in [.env_sample](https://github.com/PSYmoom/MinecraftBot/blob/master/.env_sample#L4) to match your Discord server's guild ID.
 
+1. (Optional) Set `DISCORD_STATUS_CHANNEL_ID` in `.env_sample` to the channel where the bot should post its startup welcome message and registry summary. Leave blank to disable.
+
 1. Change `MC_SERVERS_ROOT` in [.env_sample](https://github.com/PSYmoom/MinecraftBot/blob/master/.env_sample#L12) to the absolute path of the parent folder containing your Minecraft server subdirectories.
 
 1. Rename `.env_sample` to `.env`.

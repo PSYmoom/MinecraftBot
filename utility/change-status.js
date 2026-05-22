@@ -1,8 +1,8 @@
 export const ServerState = Object.freeze({
-    RUNNING: "Server is ONLINE! 🟢",
-    STARTING: "Server is STARTING 🟡",
-    STOPPING: "Server is SHUTTING DOWN 🟡",
-    STOPPED: "Server is OFFLINE 🔴"
+    RUNNING: "🟢 Server is ONLINE!",
+    STARTING: "🟡 Server is STARTING",
+    STOPPING: "🟡 Server is SHUTTING DOWN",
+    STOPPED: "🔴 Server is OFFLINE"
 });
 
 /**

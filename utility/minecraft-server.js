@@ -3,6 +3,7 @@ import { MessageFlags } from 'discord.js';
 import { spawn } from 'child_process';
 
 import { ServerState } from './change-status.js';
+import { truncateForDiscord } from './discord-format.js';
 
 // --- Class ---
 export class MinecraftServer {
@@ -207,9 +208,10 @@ export class MinecraftServer {
     }
 
     async #monitorStartupStdout() {
-        // Modded (Forge) servers log differently and emit non-fatal errors during boot.
-        // Vanilla finishes boot when the help banner prints; Forge prints "Server Backup done!".
-        const completionMarker = this.#isVanilla() ? '"help"' : 'Server Backup done!';
+        // Both vanilla and Forge finish boot with: Done (X.XXXs)! For help, type "help"
+        // Modded servers additionally emit non-fatal errors during boot (handled by skipping
+        // the ERROR check below and ignoring stderr chatter).
+        const completionMarker = '"help"';
 
         while (this.#state == ServerState.STARTING) {
             let line = await once(this.#proc.stdout, 'data');
@@ -250,12 +252,10 @@ export class MinecraftServer {
             log += line.toString().trim() + '\n';
         }
 
-        // Limit is 2k characters. Need to account for statements manually added
-        if (log.length > 2000) {
-            const suffix = '...\nMessage Limit reached! Please check console for the rest of the logs.';
-            log = log.slice(0, 2000 - suffix.length) + suffix;
-        }
-
-        await interaction.reply(log);
+        await interaction.reply(truncateForDiscord(
+            log,
+            2000,
+            '...\nMessage Limit reached! Please check console for the rest of the logs.',
+        ));
     }
 }

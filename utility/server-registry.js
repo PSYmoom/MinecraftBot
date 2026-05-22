@@ -4,21 +4,28 @@ import process from 'process';
 
 import { MinecraftServer } from './minecraft-server.js';
 import { setAggregatePresence } from './change-status.js';
+import { formatLoadedServersSection, formatSkippedSection, truncateForDiscord } from './discord-format.js';
 
 const registry = new Map();
 let botUser = null;
 
 /**
- * Scans MC_SERVERS_ROOT and returns an array of config objects, one per
- * eligible subdirectory. Subdirectories without a platform-appropriate start
- * script are skipped.
- * @returns {Array<{name: string, location: string, scriptName: string, port: number, type: 'vanilla'|'modded'}>}
+ * Scans MC_SERVERS_ROOT and returns a structured discovery result.
+ *
+ * Note: this function does not log or warn. Callers (initServerRegistry,
+ * reloadRegistry) decide how to surface the results in console and Discord.
+ *
+ * @returns {{
+ *   configs: Array<{name: string, location: string, scriptName: string, port: number, type: 'vanilla'|'modded'}>,
+ *   skipped: Array<{name: string, reason: string}>,
+ *   portGroups: Map<number, string[]>,
+ *   rootMissing: boolean
+ * }}
  */
 export function discoverServers() {
     const root = process.env.MC_SERVERS_ROOT;
     if (!root || !existsSync(root)) {
-        console.warn(`[registry] MC_SERVERS_ROOT is not set or does not exist (got "${root}"). No servers discovered.`);
-        return [];
+        return { configs: [], skipped: [], portGroups: new Map(), rootMissing: true };
     }
 
     const isWindows = process.platform === 'win32';
@@ -26,25 +33,23 @@ export function discoverServers() {
     const scriptInvocation = isWindows ? 'server_start.bat' : './server_start.sh';
 
     const configs = [];
-    const portsSeen = new Map();
+    const skipped = [];
+    const portGroups = new Map();
 
     for (const entry of readdirSync(root, { withFileTypes: true })) {
         if (!entry.isDirectory()) continue;
 
         const location = join(root, entry.name);
         if (!existsSync(join(location, scriptFile))) {
-            console.warn(`[registry] Skipping "${entry.name}": no ${scriptFile} found.`);
+            skipped.push({ name: entry.name, reason: `no ${scriptFile} found` });
             continue;
         }
 
         const port = readServerPort(location);
         const type = detectServerType(location);
 
-        if (portsSeen.has(port)) {
-            console.warn(`[registry] Port ${port} is shared between "${portsSeen.get(port)}" and "${entry.name}". Make sure only one runs at a time.`);
-        } else {
-            portsSeen.set(port, entry.name);
-        }
+        if (!portGroups.has(port)) portGroups.set(port, []);
+        portGroups.get(port).push(entry.name);
 
         configs.push({
             name: entry.name,
@@ -55,7 +60,7 @@ export function discoverServers() {
         });
     }
 
-    return configs;
+    return { configs, skipped, portGroups, rootMissing: false };
 }
 
 function readServerPort(serverDir) {
@@ -97,30 +102,47 @@ function detectServerType(serverDir) {
 
 /**
  * Builds the registry from discovery output. Wires a state-change callback so
- * presence updates whenever any server transitions.
+ * presence updates whenever any server transitions. Posts a welcome message
+ * with an aggregated summary to DISCORD_STATUS_CHANNEL_ID (if configured).
  */
-export function initServerRegistry(client) {
+export async function initServerRegistry(client) {
     if (!client?.user) {
         throw new Error('Client is not ready. Server registry cannot initialize.');
     }
     botUser = client.user;
 
     registry.clear();
-    for (const config of discoverServers()) {
+    const result = discoverServers();
+    logDiscoveryResult(result);
+
+    for (const config of result.configs) {
         registry.set(config.name, new MinecraftServer(config, refreshPresence));
-        console.log(`[registry] Loaded server "${config.name}" (${config.type}, port ${config.port}).`);
     }
 
     refreshPresence();
+    await postWelcomeMessage(client, result);
 }
 
 /**
  * Re-runs discovery. Adds new folders, removes vanished ones (only if their
  * server is not currently running). Existing entries are left untouched.
- * @returns {{added: string[], removed: string[], orphaned: string[]}}
+ * Returns the discovery result alongside the delta so callers can render the
+ * same loaded/skipped/conflict view used at startup.
+ * @returns {{
+ *   added: string[],
+ *   removed: string[],
+ *   orphaned: string[],
+ *   configs: Array<{name: string, location: string, scriptName: string, port: number, type: string}>,
+ *   skipped: Array<{name: string, reason: string}>,
+ *   portGroups: Map<number, string[]>,
+ *   rootMissing: boolean
+ * }}
  */
 export function reloadRegistry() {
-    const discovered = new Map(discoverServers().map(c => [c.name, c]));
+    const result = discoverServers();
+    logDiscoveryResult(result);
+
+    const discovered = new Map(result.configs.map(c => [c.name, c]));
     const added = [];
     const removed = [];
     const orphaned = [];
@@ -144,7 +166,8 @@ export function reloadRegistry() {
     }
 
     refreshPresence();
-    return { added, removed, orphaned };
+
+    return { added, removed, orphaned, ...result };
 }
 
 export function getServer(name) {
@@ -167,4 +190,67 @@ function refreshPresence() {
     setAggregatePresence(botUser, [...registry.values()]).catch(err => {
         console.error('[registry] Failed to update presence:', err);
     });
+}
+
+function logDiscoveryResult(result) {
+    if (result.rootMissing) {
+        console.warn(`[registry] MC_SERVERS_ROOT is not set or does not exist (got "${process.env.MC_SERVERS_ROOT}"). No servers discovered.`);
+        return;
+    }
+
+    for (const { name, reason } of result.skipped) {
+        console.warn(`[registry] Skipping "${name}": ${reason}.`);
+    }
+    for (const config of result.configs) {
+        console.log(`[registry] Loaded server "${config.name}" (${config.type}, port ${config.port}).`);
+    }
+    for (const [port, names] of result.portGroups) {
+        if (names.length > 1) {
+            console.warn(`[registry] Port ${port} is shared by ${names.length} servers (${names.join(', ')}). Make sure only one runs at a time.`);
+        }
+    }
+}
+
+async function postWelcomeMessage(client, result) {
+    const channelId = process.env.DISCORD_STATUS_CHANNEL_ID;
+    if (!channelId) {
+        console.warn('[registry] DISCORD_STATUS_CHANNEL_ID not set. Skipping welcome message.');
+        return;
+    }
+
+    let channel;
+    try {
+        channel = await client.channels.fetch(channelId);
+    } catch (err) {
+        console.error(`[registry] Could not fetch channel ${channelId}:`, err.message);
+        return;
+    }
+
+    if (!channel?.isTextBased?.()) {
+        console.error(`[registry] Channel ${channelId} is not a text channel.`);
+        return;
+    }
+
+    try {
+        await channel.send(buildWelcomeMessage(client, result));
+    } catch (err) {
+        console.error('[registry] Failed to send welcome message:', err.message);
+    }
+}
+
+function buildWelcomeMessage(client, result) {
+    const tag = client.user?.tag ?? 'MinecraftBot';
+    const sections = [`👋 **${tag} is online!**`];
+
+    if (result.rootMissing) {
+        sections.push('⚠️ `MC_SERVERS_ROOT` is not set or does not exist. No servers discovered.');
+        return sections.join('\n\n');
+    }
+
+    sections.push(formatLoadedServersSection(result));
+
+    const skippedSection = formatSkippedSection(result.skipped);
+    if (skippedSection) sections.push(skippedSection);
+
+    return truncateForDiscord(sections.join('\n\n'));
 }
