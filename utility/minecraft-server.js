@@ -50,6 +50,8 @@ class MinecraftServer {
             shell: true
         });
 
+        const startupMonitor = this.#monitorStartup(interaction);
+
         // Set up logging to console
         this.#attachLogging();
 
@@ -58,7 +60,7 @@ class MinecraftServer {
         this.#onUnexpectedError();
 
         // Wait until the child process finishes initializing
-        await this.#monitorStartup(interaction);
+        await startupMonitor;
     }
 
     /**
@@ -144,7 +146,8 @@ class MinecraftServer {
 
     #onUnexpectedExit() {
         this.#proc.once('exit', (code, signal) => {
-            if (this.#state != ServerState.STOPPING) {
+            // Only post-boot runtime crashes need this fallback path.
+            if (this.#state === ServerState.RUNNING) {
                 console.log(this.#errorStatement(code, signal));
                 // TODO: Send unexpected message to appropriate channel
                 this.#cleanup();
@@ -154,9 +157,11 @@ class MinecraftServer {
 
     #onUnexpectedError() {
         this.#proc.once('error', (err) => {
-            console.log(err);
-            // TODO: Send unexpected message to appropriate channel
-            this.#cleanup();
+            if (this.#state === ServerState.RUNNING) {
+                console.log(err);
+                // TODO: Send unexpected message to appropriate channel
+                this.#cleanup();
+            }
         });
     }
 
@@ -186,7 +191,11 @@ class MinecraftServer {
         };
 
         try {
-            response.content = await this.#startRace();
+            response.content = await Promise.race([
+                this.#monitorStartupStdout(),
+                this.#monitorStartupStderr(),
+                this.#monitorStartupExit(),
+            ]);
             this.#updateStatus(ServerState.RUNNING);
 
             // Ping players so they know they can join
@@ -199,15 +208,7 @@ class MinecraftServer {
             this.#proc = null;
             this.#updateStatus(ServerState.STOPPED);
             await interaction.followUp(error.message);
-            throw error;
         }
-    }
-
-    async #startRace() {
-        return Promise.race([
-            this.#monitorStartupStdout(),
-            this.#monitorStartupStderr()
-        ]);
     }
 
     async #monitorStartupStdout() {
@@ -237,6 +238,22 @@ class MinecraftServer {
         }
     }
 
+    // Rejects if the process exits or errors out while the server is still booting.
+    #monitorStartupExit() {
+        return new Promise((_, reject) => {
+            this.#proc.once('exit', (code, signal) => {
+                if (this.#state === ServerState.STARTING) {
+                    reject(new Error(`${this.#errorStatement(code, signal)} during startup. Check console for details.`));
+                }
+            });
+            this.#proc.once('error', (err) => {
+                if (this.#state === ServerState.STARTING) {
+                    reject(new Error(`Failed to start the Minecraft server: ${err.message}`));
+                }
+            });
+        });
+    }
+
     // Forwards all logs collected to Discord during durationMs
     async #forwardLogs(interaction, durationMs = 500) {
         const end = Date.now() + durationMs;
@@ -248,7 +265,7 @@ class MinecraftServer {
                 once(this.#proc.stdout, 'data'),
                 new Promise(resolve => setTimeout(resolve, timeout))]);
 
-                if (!line) {
+            if (!line) {
                 // Timed out
                 break;
             }
