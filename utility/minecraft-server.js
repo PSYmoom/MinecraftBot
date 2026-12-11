@@ -5,6 +5,7 @@ import { spawn } from 'child_process';
 
 import { ServerState, setPresence } from './change-status.js';
 import { detectServerType } from './detect-server-type.js';
+import { findMinecraftRole, notify } from './notify.js';
 
 // --- Class ---
 class MinecraftServer {
@@ -79,7 +80,11 @@ class MinecraftServer {
         // Set up listener to catch the process exit event 
         this.#proc.once('exit', async (code, signal) => {
             console.log(this.#errorStatement(code, signal));
-            await interaction.followUp(this.#errorStatement(code, signal));
+            if (code === 0) {
+                await notify(this.#bot.client, { interaction, content: 'Server stopped.' });
+            } else {
+                await notify(this.#bot.client, { interaction, content: this.#errorStatement(code, signal), mentionUser: interaction.user });
+            }
             this.#cleanup();
         });
 
@@ -149,7 +154,7 @@ class MinecraftServer {
             // Only post-boot runtime crashes need this fallback path.
             if (this.#state === ServerState.RUNNING) {
                 console.log(this.#errorStatement(code, signal));
-                // TODO: Send unexpected message to appropriate channel
+                notify(this.#bot.client, { content: `${this.#errorStatement(code, signal)} unexpectedly.`, mentionRole: findMinecraftRole(this.#bot.client) });
                 this.#cleanup();
             }
         });
@@ -159,7 +164,7 @@ class MinecraftServer {
         this.#proc.once('error', (err) => {
             if (this.#state === ServerState.RUNNING) {
                 console.log(err);
-                // TODO: Send unexpected message to appropriate channel
+                notify(this.#bot.client, { content: `Minecraft Server ran into an error: ${err.message}`, mentionRole: findMinecraftRole(this.#bot.client) });
                 this.#cleanup();
             }
         });
@@ -199,15 +204,11 @@ class MinecraftServer {
             this.#updateStatus(ServerState.RUNNING);
 
             // Ping players so they know they can join
-            const role = interaction.guild.roles.cache.find(r => r.name == process.env.MINECRAFT_ROLE_NAME);
-            await interaction.followUp({
-                content: role ? `${role} ${response.content}` : response.content,
-                allowedMentions: { roles: role ? [role.id] : [] }
-            });
+            await notify(this.#bot.client, { interaction, content: response.content, mentionRole: findMinecraftRole(this.#bot.client) });
         } catch (error) {
             this.#proc = null;
             this.#updateStatus(ServerState.STOPPED);
-            await interaction.followUp(error.message);
+            await notify(this.#bot.client, { interaction, content: error.message, mentionUser: interaction.user });
         }
     }
 

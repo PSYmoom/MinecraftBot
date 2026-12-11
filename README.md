@@ -34,7 +34,9 @@ A Discord bot developed using [Discord.js](https://discord.js.org/#/) to seamles
 
 1. Change `DISCORD_GUILD_ID` in [.env_sample](https://github.com/PSYmoom/MinecraftBot/blob/master/.env_sample#L5) to match your Discord server's guild ID.
 
-1. Change `MC_SERVER_SCRIPT_LOCATION` in [.env_sample](https://github.com/PSYmoom/MinecraftBot/blob/master/.env_sample#L6) to match the directory of your start script.
+1. Change `DISCORD_STATUS_CHANNEL_ID` in [.env_sample](https://github.com/PSYmoom/MinecraftBot/blob/master/.env_sample#L6) to match your Discord server's channel ID.
+
+1. Change `MC_SERVER_SCRIPT_LOCATION` in [.env_sample](https://github.com/PSYmoom/MinecraftBot/blob/master/.env_sample#L7) to match the directory of your start script.
 
 1. (Optional) Set `MC_SERVER_SCRIPT_NAME` in [.env_sample](https://github.com/PSYmoom/MinecraftBot/blob/master/.env_sample) only if you renamed your start script. The bot defaults to `server_start.bat` on Windows and `./server_start.sh` on Linux/macOS.
 
