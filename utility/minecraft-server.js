@@ -4,6 +4,7 @@ import { MessageFlags } from 'discord.js';
 import { spawn } from 'child_process';
 
 import { ServerState, setPresence } from './change-status.js';
+import { detectServerType } from './detect-server-type.js';
 
 // --- Class ---
 class MinecraftServer {
@@ -11,6 +12,7 @@ class MinecraftServer {
     #proc;
     #state;
     #bot;
+    #type;
 
     // --- Constructor ---
     constructor(user) {
@@ -38,6 +40,10 @@ class MinecraftServer {
 
         const defaultScript = process.platform === 'win32' ? 'server_start.bat' : './server_start.sh';
         const scriptName = process.env.MC_SERVER_SCRIPT_NAME || defaultScript;
+
+        // Detected on every start so swapping the server folder's contents is picked up
+        this.#type = detectServerType(process.env.MC_SERVER_SCRIPT_LOCATION);
+        console.log(`Detected ${this.#type} server`);
 
         this.#proc = spawn(scriptName, {
             cwd: process.env.MC_SERVER_SCRIPT_LOCATION,
@@ -205,12 +211,15 @@ class MinecraftServer {
     }
 
     async #monitorStartupStdout() {
+        // Both vanilla and Forge finish boot with: Done (X.XXXs)! For help, type "help"
+        // Modded servers additionally emit non-fatal errors during boot (handled by skipping
+        // the ERROR check below and ignoring stderr chatter).
         while (this.#state == ServerState.STARTING) {
             let line = await once(this.#proc.stdout, 'data');
             line = line.toString().trim();
-            if (line.endsWith('"help"')) {
+            if (line.includes('For help, type "help"')) {
                 return 'Server open!';
-            } else if (line.includes('ERROR')) {
+            } else if (this.#isVanilla() && line.includes('ERROR')) {
                 throw new Error('Error encountered during startup! Please check console for more details');
             }
         }
@@ -220,8 +229,9 @@ class MinecraftServer {
         while (this.#state == ServerState.STARTING) {
             let line = await once(this.#proc.stderr, 'data');
             line = line.toString().trim();
-            // Ignores warnings
-            if (!line.includes('WARNING')) {
+            // Vanilla treats any non-WARNING stderr line as fatal. Modded servers
+            // emit lots of harmless stderr chatter during boot, so we ignore it.
+            if (this.#isVanilla() && !line.includes('WARNING')) {
                 throw new Error('stderr: ' + line);
             }
         }
@@ -254,6 +264,10 @@ class MinecraftServer {
 
         await interaction.reply(log);
         return;
+    }
+
+    #isVanilla() {
+        return this.#type === 'vanilla';
     }
 }
 
