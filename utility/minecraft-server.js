@@ -182,7 +182,13 @@ class MinecraftServer {
         try {
             response.content = await this.#startRace();
             this.#updateStatus(ServerState.RUNNING);
-            await interaction.followUp(response.content);
+
+            // Ping players so they know they can join
+            const role = interaction.guild.roles.cache.find(r => r.name == process.env.MINECRAFT_ROLE_NAME);
+            await interaction.followUp({
+                content: role ? `${role} ${response.content}` : response.content,
+                allowedMentions: { roles: role ? [role.id] : [] }
+            });
         } catch (error) {
             this.#proc = null;
             this.#updateStatus(ServerState.STOPPED);
