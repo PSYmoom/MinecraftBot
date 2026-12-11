@@ -12,6 +12,7 @@ export class MinecraftServer {
     #state;
     #config;
     #onStateChange;
+    #startupTermination;
 
     // --- Constructor ---
     /**
@@ -50,6 +51,10 @@ export class MinecraftServer {
             cwd: this.#config.location,
             shell: true
         });
+
+        // Watch for early termination synchronously, before any awaits below could
+        // miss an exit/error event in the spawn-to-race gap.
+        this.#startupTermination = this.#watchStartupTermination();
 
         // Set up logging to console
         this.#attachLogging();
@@ -148,7 +153,10 @@ export class MinecraftServer {
 
     #onUnexpectedExit() {
         this.#proc.once('exit', (code, signal) => {
-            if (this.#state != ServerState.STOPPING) {
+            // STARTING exits are surfaced by #watchStartupTermination via the
+            // startup race; STOPPING exits are handled by stop()'s own listener.
+            // Only post-boot runtime crashes need this fallback path.
+            if (this.#state === ServerState.RUNNING) {
                 console.log(`[${this.#config.name}] ${this.#errorStatement(code, signal)}`);
                 // TODO: Send unexpected message to appropriate channel
                 this.#cleanup();
@@ -158,9 +166,28 @@ export class MinecraftServer {
 
     #onUnexpectedError() {
         this.#proc.once('error', (err) => {
-            console.log(`[${this.#config.name}]`, err);
-            // TODO: Send unexpected message to appropriate channel
-            this.#cleanup();
+            if (this.#state === ServerState.RUNNING) {
+                console.log(`[${this.#config.name}]`, err);
+                // TODO: Send unexpected message to appropriate channel
+                this.#cleanup();
+            }
+        });
+    }
+
+    // Rejects if the process exits or errors out while the server is still booting.
+    // Registered synchronously after spawn so no early-exit event can be missed.
+    #watchStartupTermination() {
+        return new Promise((_, reject) => {
+            this.#proc.once('exit', (code, signal) => {
+                if (this.#state === ServerState.STARTING) {
+                    reject(new Error(`${this.#errorStatement(code, signal)} during startup. Check console for details.`));
+                }
+            });
+            this.#proc.once('error', (err) => {
+                if (this.#state === ServerState.STARTING) {
+                    reject(new Error(`Failed to spawn **${this.#config.name}**: ${err.message}`));
+                }
+            });
         });
     }
 
@@ -203,7 +230,8 @@ export class MinecraftServer {
     async #startRace() {
         return Promise.race([
             this.#monitorStartupStdout(),
-            this.#monitorStartupStderr()
+            this.#monitorStartupStderr(),
+            this.#startupTermination,
         ]);
     }
 
