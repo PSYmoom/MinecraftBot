@@ -3,6 +3,7 @@ import dotenv from 'dotenv';
 
 import { initMinecraftServer } from './utility/minecraft-server.js';
 import { reloadCommands } from './utility/reload-commands.js';
+import { registerExecuteCommands } from './utility/register-execute-commands.js';
 
 // Import env variables
 dotenv.config();
@@ -17,6 +18,9 @@ const client = new Client({
     ],
 });
 client.commands = new Collection();
+
+// Handles execution of slash commands; registered once so reloads don't add duplicate listeners
+registerExecuteCommands(client);
 
 client.once(Events.ClientReady, async (readyClient) => {
     await reloadCommands(client);

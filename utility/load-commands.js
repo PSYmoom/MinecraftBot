@@ -27,15 +27,15 @@ export function loadCommands(client, adminRoleBitfield) {
             const filePath = join(commandsPath, file);
             const command = require(filePath);
 
-            if ('requireAdminRole' in command && 'createData' in command && 'execute' in command) {
+            if ('requireAdminRole' in command && 'requireMinecraftRole' in command && 'createData' in command && 'execute' in command) {
                 const requiredMemberPermissions = command.requireAdminRole ? adminRoleBitfield : null;
                 const commandData = command.createData(requiredMemberPermissions);
 
                 slashCommands.push(commandData.toJSON());
-                // Save the commnads in client object locally for parity
-                client.commands.set(commandData.name, {data: commandData, execute: command.execute});
+                // Save the commands in client object locally for parity
+                client.commands.set(commandData.name, {data: commandData, execute: command.execute, requireAdminRole: command.requireAdminRole, requireMinecraftRole: command.requireMinecraftRole});
             } else {
-                console.log(`[WARNING] The command at ${filePath} is missing a required "requireAdminRole", "createData" or "execute" property.`);
+                console.log(`[WARNING] The command at ${filePath} is missing a required "requireAdminRole", "requireMinecraftRole", "createData" or "execute" property.`);
             }
         }
     }

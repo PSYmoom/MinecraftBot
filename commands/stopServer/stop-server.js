@@ -5,6 +5,9 @@ import { minecraftServer } from '../../utility/minecraft-server.js';
 // Toggle to enforce ADMIN_ROLE_NAME checking
 export const requireAdminRole = false;
 
+// Toggle to enforce MINECRAFT_ROLE_NAME checking
+export const requireMinecraftRole = true;
+
 // Command 
 export function createData(requiredMemberPermissions = null) {
     return new SlashCommandBuilder()

@@ -1,8 +1,11 @@
-import { SlashCommandBuilder } from 'discord.js';
+import { MessageFlags, SlashCommandBuilder } from 'discord.js';
 import fetch from 'node-fetch';
 
 // Toggle to enforce ADMIN_ROLE_NAME checking
 export const requireAdminRole = false;
+
+// Toggle to enforce MINECRAFT_ROLE_NAME checking
+export const requireMinecraftRole = true;
 
 // Command definition
 export function createData(requiredMemberPermissions = null) {
@@ -20,6 +23,9 @@ export async function execute(interaction) {
 
     console.log(`IP requested by ${interaction.user.tag}`);
 
-    // Reply to slash command
-    await interaction.reply(`The IP of the Minecraft server is ${body}`);
+    // Reply ephemerally so only the requester can see the IP
+    await interaction.reply({
+        content: `The IP of the Minecraft server is ${body}`,
+        flags: MessageFlags.Ephemeral
+    });
 }
